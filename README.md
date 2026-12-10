@@ -71,3 +71,7 @@ Tests cover common passwords, passphrases, Unicode, generation and the breach AP
 - [zxcvbn Python](https://pypi.org/project/zxcvbn/)
 - [HIBP API documentation](https://haveibeenpwned.com/API/v3#PwnedPasswords)
 - [Python secrets](https://docs.python.org/3/library/secrets.html)
+
+## Optional authentication example
+
+The [auth_demo](auth_demo/README.md) folder contains a separate local FastAPI example of registration, login, Argon2id password hashing and expiring bearer sessions. It is not needed to run the desktop application.

@@ -1,5 +1,6 @@
 """Desktop password analyzer built with Python and Tkinter."""
 import queue
+from http.client import HTTPException
 import threading
 import tkinter as tk
 from tkinter import ttk
@@ -20,7 +21,7 @@ class PasswordStrengthEvaluatorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Secure Password Analyzer")
-        self.root.minsize(480, 560)
+        self.root.minsize(480, 640)
         self.password_input_var = tk.StringVar()
         self.visibility_toggle_var = tk.BooleanVar()
         self.revision = 0
@@ -28,6 +29,7 @@ class PasswordStrengthEvaluatorApp:
         self.check_in_progress = False
         self.results = queue.Queue()
         self._construct_ui()
+        self._refresh_button()
         self.password_input_var.trace_add("write", self._password_changed)
         self._update_strength_display()
         self.root.after(100, self._poll_results)
@@ -148,7 +150,7 @@ class PasswordStrengthEvaluatorApp:
         # Network work runs outside Tkinter's UI thread.
         try:
             count = lookup_breach(prefix, suffix)
-        except (OSError, ValueError):
+        except (OSError, ValueError, HTTPException):
             count = None
         self.results.put((revision, count))
 
