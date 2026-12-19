@@ -1,77 +1,61 @@
 # Password Checker
 
-A Python desktop tool for estimating password strength, generating random passwords and checking whether a password appears in known breaches.
+A Python desktop app that estimates password strength as you type. Generate a random password locally or choose **Check online** to look for it in known breaches.
 
-## Features
+## Why a checklist can mislead
 
-- Live strength estimation using zxcvbn, which considers common words, sequences and patterns.
-- Password characteristics checklist (informational, not a scoring formula).
-- Random password generation with Python's secrets module.
-- Optional breach lookup using Have I Been Pwned (HIBP).
-- Show/hide and clear controls. No automatic password saving or clipboard copying.
+`Password1!` has uppercase and lowercase letters, a number and a symbol. It still follows a common pattern. The app uses [zxcvbn](https://pypi.org/project/zxcvbn/) to estimate how predictable an entry is. The checklist describes the input without assigning points.
 
-## Setup
+| Common pattern | Longer passphrase |
+| --- | --- |
+| ![Password Checker rates Password1! as weak](docs/weak.png) | ![Password Checker rates a four-word sample as very strong](docs/passphrase.png) |
 
-Use Python 3.10 or newer with Tkinter installed (included in the standard Windows Python installer).
+Both examples are public. Never use them as passwords.
+
+## Run the desktop app
+
+Use Python 3.10 or newer with Tkinter. Run `python -m tkinter` to check your installation. On Debian or Ubuntu, install `python3-tk` if needed.
 
 ```bash
+git clone https://github.com/AdaMen7/Password_Checker.git
+cd Password_Checker
 python -m venv .venv
 ```
 
-Activate on Windows PowerShell:
+**Windows PowerShell**
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe passwordc.py
 ```
 
-On macOS/Linux: `source .venv/bin/activate`. Linux may require the python3-tk system package.
+**macOS or Linux**
 
 ```bash
-python -m pip install -r requirements.txt
-python passwordc.py
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python passwordc.py
 ```
 
 ## How it works
 
-```mermaid
-flowchart TD
-    A[Password input] --> B[Local zxcvbn analysis]
-    B --> C[Strength and suggestions]
-    A --> D{User clicks breach check}
-    D --> E[Compute SHA-1 locally]
-    E --> F[Send first five hash characters via HTTPS]
-    F --> G[Receive suffixes and counts]
-    G --> H[Compare suffix locally and show result]
-    I[Generate button] --> J[secrets-based generator]
-    J --> A
-```
+- [Desktop interface](passwordc.py) updates the estimate after a short typing pause. A background thread handles online requests. Editing the input discards stale results.
+- [Scoring and generation](security.py) support estimates up to 128 characters. The generator uses Python’s [secrets](https://docs.python.org/3/library/secrets.html) module for lengths from 12 to 128. Generated passwords start hidden.
+- [Optional authentication demo](auth_demo/README.md) illustrates registration and expiring sessions using FastAPI, SQLite and Argon2id. It runs separately from the desktop app and is intended for local study.
 
-The interface lives in passwordc.py. The reusable scoring, generation and lookup functions are in security.py. The online request runs in a background thread so the window stays responsive. Results for an edited password are discarded.
+## Privacy and limits
 
-The strength estimate is a heuristic, not a guarantee. A 15-character checklist item encourages length; it is not a mandatory composition rule. Strength estimation supports passwords up to 128 characters.
+Scoring and generation work offline. **Check online** sends the first five hexadecimal characters of the password’s SHA-1 hash to the [Have I Been Pwned range API](https://haveibeenpwned.com/API/v3#PwnedPasswords). The app checks the remaining characters locally. The service can see the prefix and your IP address.
 
-## Privacy and limitations
+The desktop app does not save passwords or automatically copy them. Clearing the field cannot guarantee erasure from memory. A high score or an empty breach result cannot guarantee safety.
 
-The strength analysis and generator run offline. The breach lookup is only made when requested. It uses the public HIBP range API, which does not require an API key. Only the first five hex characters of the SHA-1 hash are sent to HIBP; the remaining 35 are compared on the device. Padded responses help obscure response size. SHA-1 is used only for API compatibility, not for credential storage.
+## Run the tests
 
-HIBP and network infrastructure can still observe request metadata, including the IP address and hash prefix. No password is deliberately written to disk or logged by this app. Python/Tkinter hold plaintext in memory and cannot guarantee secure erasure. Do not use this tool on an untrusted computer. A failed lookup or a password not found in HIBP does not prove it is safe.
-
-This tool is not an authentication service or password manager: it has no user accounts, database, login or tokens.
-
-## Tests
+With the virtual environment activated, run these commands from the repository root.
 
 ```bash
+python -m pip install -r auth_demo/requirements.txt
 python -m unittest discover -s tests -v
+python -m unittest auth_demo.test_app -v
 ```
 
-Tests cover common passwords, passphrases, Unicode, generation and the breach API request/response handling. Network requests are mocked, so the tests do not contact HIBP.
-
-## References
-
-- [zxcvbn Python](https://pypi.org/project/zxcvbn/)
-- [HIBP API documentation](https://haveibeenpwned.com/API/v3#PwnedPasswords)
-- [Python secrets](https://docs.python.org/3/library/secrets.html)
-
-## Optional authentication example
-
-The [auth_demo](auth_demo/README.md) folder contains a separate local FastAPI example of registration, login, Argon2id password hashing and expiring bearer sessions. It is not needed to run the desktop application.
+Breach tests use mock responses. The three Tkinter tests need a display. On headless Linux with Xvfb installed, run `xvfb-run -a python -m unittest discover -s tests -v` to include them.

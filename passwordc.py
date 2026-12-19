@@ -20,8 +20,8 @@ COLORS = ("#b91c1c", "#c2410c", "#a16207", "#15803d", "#047857")
 class PasswordStrengthEvaluatorApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("Secure Password Analyzer")
-        self.root.minsize(480, 640)
+        self.root.title("Password Checker")
+        self.root.minsize(560, 580)
         self.password_input_var = tk.StringVar()
         self.visibility_toggle_var = tk.BooleanVar()
         self.revision = 0
@@ -35,57 +35,94 @@ class PasswordStrengthEvaluatorApp:
         self.root.after(100, self._poll_results)
 
     def _construct_ui(self):
-        frame = ttk.Frame(self.root, padding=20)
-        frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Secure Password Analyzer",
-                  font=("Segoe UI", 19, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="Check strength, generate passwords and look for breaches.",
-                  wraplength=420).pack(anchor="w", pady=(4, 16))
+        ink, muted, accent = "#162844", "#50647b", "#116557"
+        self.root.configure(bg="#edf2f7")
 
-        entry_row = ttk.Frame(frame)
-        entry_row.pack(fill="x")
-        self.password_entry_widget = ttk.Entry(
-            entry_row, textvariable=self.password_input_var, show="●", font=("Segoe UI", 12)
-        )
-        self.password_entry_widget.pack(side="left", fill="x", expand=True)
-        ttk.Checkbutton(entry_row, text="Show", variable=self.visibility_toggle_var,
-                        command=self._toggle_password_visibility).pack(side="left", padx=(8, 0))
+        family = "Segoe UI" if self.root.tk.call("tk", "windowingsystem") == "win32" else "Helvetica"
 
-        self.progress = ttk.Progressbar(frame, maximum=4, mode="determinate")
-        self.progress.pack(fill="x", pady=(16, 4))
-        self.feedback_label = ttk.Label(frame, font=("Segoe UI", 13, "bold"))
-        self.feedback_label.pack(anchor="w")
-        self.advice = ttk.Label(frame, wraplength=420, justify="left")
-        self.advice.pack(fill="x", pady=(4, 12))
+        def label(parent, text="", size=10, color=ink, weight="normal", **options):
+            return tk.Label(parent, text=text, bg=parent["bg"], fg=color, anchor="w",
+                            font=(family, size, weight), justify="left", **options)
 
-        checklist = ttk.LabelFrame(frame, text="Password characteristics", padding=8)
+        def button(parent, text, action, primary=False):
+            return tk.Button(parent, text=text, command=action, relief="flat", bd=0,
+                             bg=accent if primary else "#e6eef6", fg="white" if primary else ink,
+                             font=(family, 10, "bold"), padx=12, pady=6, cursor="hand2",
+                             activebackground="#c4dedb", activeforeground=ink)
+
+        def panel():
+            box = tk.Frame(self.root, bg="white", padx=18, pady=12)
+            box.pack(fill="x", padx=16, pady=(0, 10))
+            return box
+
+        header = tk.Frame(self.root, bg=ink, padx=24, pady=16)
+        header.pack(fill="x", pady=(0, 14))
+        label(header, "Password Checker", 18, "white", "bold").pack(side="left")
+        label(header, "LOCAL SCORING", 9, "#86e4cc", "bold").pack(side="right")
+
+        box = panel()
+        title = tk.Frame(box, bg="white")
+        title.pack(fill="x")
+        label(title, "Password", 11, ink, "bold").pack(side="left")
+        self.counter = label(title, color=muted)
+        self.counter.pack(side="right")
+        row = tk.Frame(box, bg="white")
+        row.pack(fill="x", pady=(6, 12))
+        button(row, "Clear", self._clear).pack(side="right")
+        self.show = tk.Checkbutton(row, text="Show", bg="white", fg=ink,
+                                   variable=self.visibility_toggle_var,
+                                   command=self._toggle_password_visibility)
+        self.show.pack(side="right", padx=6)
+        self.password_entry_widget = tk.Entry(
+            row, textvariable=self.password_input_var, show="●", font=("Courier", 12),
+            width=22, relief="flat", highlightthickness=1, highlightbackground="#aabbd0",
+            highlightcolor=accent, fg=ink, exportselection=False)
+        self.password_entry_widget.pack(fill="x", expand=True, ipady=7)
+        self.bars = []
+        meter = tk.Frame(box, bg="white")
+        meter.pack(fill="x")
+        for n in range(5):
+            bar = tk.Frame(meter, height=6)
+            bar.pack(side="left", fill="x", expand=True, padx=2)
+            self.bars.append(bar)
+        self.feedback_label = label(box, size=13, weight="bold")
+        self.feedback_label.pack(anchor="w", pady=(8, 0))
+        self.advice = label(box, color=muted, wraplength=480)
+        self.advice.pack(fill="x", pady=(2, 10))
+        label(box, "Characteristics", 10, ink, "bold").pack(anchor="w")
+        checklist = tk.Frame(box, bg="white")
         checklist.pack(fill="x")
         self.criteria_labels = {}
-        for key, label in LABELS.items():
-            item = ttk.Label(checklist, text=label)
-            item.pack(anchor="w", pady=1)
+        for index, key in enumerate(LABELS):
+            item = label(checklist)
+            item.grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 18), pady=1)
             self.criteria_labels[key] = item
-        ttk.Label(checklist, text="These are hints, not mandatory strength rules.").pack(anchor="w")
 
-        generator = ttk.LabelFrame(frame, text="Password generator", padding=8)
-        generator.pack(fill="x", pady=(12, 0))
-        ttk.Label(generator, text="Length:").pack(side="left")
+        generator = panel()
+        button(generator, "Generate", self._generate, True).pack(side="right")
+        label(generator, "Generator", 11, ink, "bold").pack(side="left")
         self.length = tk.StringVar(value="20")
-        ttk.Spinbox(generator, from_=12, to=128, width=5,
-                    textvariable=self.length).pack(side="left", padx=6)
-        ttk.Button(generator, text="Generate", command=self._generate).pack(side="left")
-        ttk.Button(generator, text="Clear", command=lambda: self.password_input_var.set("")).pack(
-            side="right"
-        )
+        ttk.Spinbox(generator, from_=12, to=128, width=5, textvariable=self.length).pack(
+            side="left", padx=(16, 6))
+        label(generator, "characters", color=muted).pack(side="left")
 
-        breach = ttk.LabelFrame(frame, text="Optional online breach check", padding=8)
-        breach.pack(fill="x", pady=(12, 0))
-        ttk.Label(breach, text="Sends the first five characters of a SHA-1 hash to Have I Been Pwned.",
-                  wraplength=400).pack(anchor="w")
-        self.breach_button = ttk.Button(breach, text="Check for breaches", command=self._check_breach)
-        self.breach_button.pack(anchor="w", pady=6)
-        self.breach_label = ttk.Label(breach, wraplength=400, justify="left")
+        breach = panel()
+        top = tk.Frame(breach, bg="white")
+        top.pack(fill="x")
+        label(top, "Breach check", 11, ink, "bold").pack(side="left")
+        self.breach_button = button(top, "Check online", self._check_breach)
+        self.breach_button.pack(side="right")
+        label(breach, "Check online sends the first five characters of the "
+              "password’s SHA-1 hash to Have I Been Pwned.", color=muted,
+              wraplength=480).pack(fill="x", pady=(4, 0))
+        self.breach_label = label(breach, wraplength=480, weight="bold")
         self.breach_label.pack(fill="x")
+        self.password_entry_widget.focus_set()
+
+    def _clear(self):
+        self.visibility_toggle_var.set(False)
+        self._toggle_password_visibility()
+        self.password_input_var.set("")
         self.password_entry_widget.focus_set()
 
     def _toggle_password_visibility(self):
@@ -102,23 +139,28 @@ class PasswordStrengthEvaluatorApp:
 
     def _update_strength_display(self):
         self.pending_update = None
+        password = self.password_input_var.get()
+        self.counter.configure(text=f"{len(password)} / 128")
+        score, criteria = -1, {}
+        level, color = "Waiting for input", "#50647b"
         try:
-            result = evaluate_password(self.password_input_var.get())
+            result = evaluate_password(password)
         except ValueError as error:
-            self.progress["value"] = 0
-            self.feedback_label.configure(text="Not evaluated", foreground=COLORS[0])
-            self.advice.configure(text=str(error))
-            for key, label in LABELS.items():
-                self.criteria_labels[key].configure(text="— " + label)
-            return
-        score = result["score"]
-        self.progress["value"] = score
-        self.feedback_label.configure(text=f"{result['level']} ({score}/4)", foreground=COLORS[score])
-        self.advice.configure(text=result["feedback"])
-        for key, met in result["criteria"].items():
-            mark = "✓ " if met else "✗ "
-            self.criteria_labels[key].configure(text=mark + LABELS[key],
-                                                foreground=COLORS[4] if met else COLORS[0])
+            level, color, advice = "Not evaluated", COLORS[0], str(error)
+        else:
+            advice = result["feedback"]
+            if password:
+                score, criteria = result["score"], result["criteria"]
+                level, color = result["level"], COLORS[score]
+
+        for index, bar in enumerate(self.bars):
+            bar.configure(bg=color if index <= score else "#e2eaf2")
+        self.feedback_label.configure(text=level, fg=color)
+        self.advice.configure(text=advice)
+        for key, item in self.criteria_labels.items():
+            met = criteria.get(key, False)
+            item.configure(text=("✓  " if met else "–  ") + LABELS[key],
+                           fg=COLORS[4] if met else "#50647b")
 
     def _generate(self):
         try:
@@ -126,6 +168,8 @@ class PasswordStrengthEvaluatorApp:
         except ValueError:
             self.advice.configure(text="Choose a whole number between 12 and 128.")
             return
+        self.visibility_toggle_var.set(False)
+        self._toggle_password_visibility()
         self.password_input_var.set(password)
 
     def _refresh_button(self):
