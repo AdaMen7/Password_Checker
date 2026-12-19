@@ -1,0 +1,17 @@
+name: Tests
+on:
+  push:
+  pull_request:
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r auth_demo/requirements.txt
+      - run: python -m compileall -q passwordc.py security.py tests auth_demo
+      - run: xvfb-run -a python -m unittest discover -s tests -v
+      - run: python -m unittest auth_demo.test_app -v
+

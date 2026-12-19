@@ -1,0 +1,8 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.idea/
+.pytest_cache/
+
+.auth-demo.sqlite3*

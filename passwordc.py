@@ -1,194 +1,226 @@
+"""Desktop password analyzer built with Python and Tkinter."""
+import queue
+from http.client import HTTPException
+import threading
 import tkinter as tk
 from tkinter import ttk
-import re
+
+from security import evaluate_password, generate_password, split_password_hash, lookup_breach
+
+LABELS = {
+    "length": "At least 15 characters",
+    "lower": "Lowercase letters",
+    "upper": "Uppercase letters",
+    "digit": "Numbers",
+    "special": "Special characters (not spaces)",
+}
+COLORS = ("#b91c1c", "#c2410c", "#a16207", "#15803d", "#047857")
 
 
 class PasswordStrengthEvaluatorApp:
-    """
-    A desktop application built with Tkinter to assess the strength of a user-provided password
-    based on a set of configurable security criteria.
-    """
-
-    def __init__(self, main_window):
-        """
-        Initializes the application, sets up the main window, styles, and widgets.
-
-        Args:
-            main_window (tk.Tk): The root window for the application.
-        """
-        self.root = main_window
-        self._configure_main_window()
-        self._initialize_styles()
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Password Checker")
+        self.root.minsize(560, 580)
+        self.password_input_var = tk.StringVar()
+        self.visibility_toggle_var = tk.BooleanVar()
+        self.revision = 0
+        self.pending_update = None
+        self.check_in_progress = False
+        self.results = queue.Queue()
         self._construct_ui()
-        self._update_strength_display()  # Perform an initial check
-
-    def _configure_main_window(self):
-        """Sets the title, size, and background color of the root window."""
-        self.root.title("Secure Password Analyzer 🛡️")
-        self.root.geometry("480x520")
-        self.root.resizable(False, False)
-        self.root.configure(bg="#2b2d42")
-
-    def _initialize_styles(self):
-        """Configures custom styles for ttk widgets to create a modern, cohesive look."""
-        style_manager = ttk.Style(self.root)
-        style_manager.theme_use('clam')
-
-        # --- Define Color Palette and Fonts ---
-        PRIMARY_BG = "#2b2d42"
-        SECONDARY_BG = "#3c3f58"
-        TEXT_COLOR = "#000000"
-        BORDER_COLOR = "#8d99ae"
-        WEAK_CLR = "#ef476f"
-        MEDIUM_CLR = "#ffd166"
-        STRONG_CLR = "#06d6a0"
-
-        # --- Apply Styles to Widgets ---
-        style_manager.configure('.', background=PRIMARY_BG, foreground=TEXT_COLOR, font=("Calibri", 11))
-        style_manager.configure('TFrame', background=PRIMARY_BG)
-        style_manager.configure('TLabel', background=PRIMARY_BG, foreground=TEXT_COLOR)
-        style_manager.configure('Header.TLabel', font=("Calibri", 20, "bold"), foreground="#ffffff")
-        style_manager.configure('TCheckbutton', font=("Calibri", 10))
-        style_manager.map('TCheckbutton',
-                          background=[('active', PRIMARY_BG)],
-                          indicatorbackground=[('selected', STRONG_CLR), ('!selected', SECONDARY_BG)],
-                          indicatorforeground=[('selected', PRIMARY_BG)])
-
-        # --- Progress Bar Styling for Different Strengths ---
-        style_manager.configure('Strength.Horizontal.TProgressbar', troughcolor=SECONDARY_BG, bordercolor=BORDER_COLOR,
-                                background=PRIMARY_BG)
-        style_manager.configure('Weak.Horizontal.TProgressbar', background=WEAK_CLR)
-        style_manager.configure('Medium.Horizontal.TProgressbar', background=MEDIUM_CLR)
-        style_manager.configure('Strong.Horizontal.TProgressbar', background=STRONG_CLR)
+        self._refresh_button()
+        self.password_input_var.trace_add("write", self._password_changed)
+        self._update_strength_display()
+        self.root.after(100, self._poll_results)
 
     def _construct_ui(self):
-        """Builds and places all the graphical elements in the window."""
-        container = ttk.Frame(self.root, padding=(25, 20))
-        container.pack(expand=True, fill='both')
+        ink, muted, accent = "#162844", "#50647b", "#116557"
+        self.root.configure(bg="#edf2f7")
 
-        # --- Application Header ---
-        ttk.Label(container, text="Secure Password Analyzer", style='Header.TLabel').pack(pady=(0, 25))
+        family = "Segoe UI" if self.root.tk.call("tk", "windowingsystem") == "win32" else "Helvetica"
 
-        # --- Password Input Section ---
-        self._create_password_input_field(container)
+        def label(parent, text="", size=10, color=ink, weight="normal", **options):
+            return tk.Label(parent, text=text, bg=parent["bg"], fg=color, anchor="w",
+                            font=(family, size, weight), justify="left", **options)
 
-        # --- Strength Visualization ---
-        self.strength_progress_bar = ttk.Progressbar(container, orient="horizontal", length=300, mode="determinate",
-                                                     style='Strength.Horizontal.TProgressbar')
-        self.strength_progress_bar.pack(pady=(20, 5), fill='x')
+        def button(parent, text, action, primary=False):
+            return tk.Button(parent, text=text, command=action, relief="flat", bd=0,
+                             bg=accent if primary else "#e6eef6", fg="white" if primary else ink,
+                             font=(family, 10, "bold"), padx=12, pady=6, cursor="hand2",
+                             activebackground="#c4dedb", activeforeground=ink)
 
-        self.feedback_text_var = tk.StringVar()
-        self.feedback_label = ttk.Label(container, textvariable=self.feedback_text_var, font=("Calibri", 13, "bold"))
-        self.feedback_label.pack(pady=(0, 20))
+        def panel():
+            box = tk.Frame(self.root, bg="white", padx=18, pady=12)
+            box.pack(fill="x", padx=16, pady=(0, 10))
+            return box
 
-        # --- Detailed Criteria Checklist ---
-        self._create_criteria_checklist(container)
+        header = tk.Frame(self.root, bg=ink, padx=24, pady=16)
+        header.pack(fill="x", pady=(0, 14))
+        label(header, "Password Checker", 18, "white", "bold").pack(side="left")
+        label(header, "LOCAL SCORING", 9, "#86e4cc", "bold").pack(side="right")
 
-        # --- Footer Information ---
-        ttk.Label(container, text="Built with Python & Tkinter", font=("Calibri", 9), foreground="#8d99ae").pack(
-            side="bottom", pady=(25, 0))
+        box = panel()
+        title = tk.Frame(box, bg="white")
+        title.pack(fill="x")
+        label(title, "Password", 11, ink, "bold").pack(side="left")
+        self.counter = label(title, color=muted)
+        self.counter.pack(side="right")
+        row = tk.Frame(box, bg="white")
+        row.pack(fill="x", pady=(6, 12))
+        button(row, "Clear", self._clear).pack(side="right")
+        self.show = tk.Checkbutton(row, text="Show", bg="white", fg=ink,
+                                   variable=self.visibility_toggle_var,
+                                   command=self._toggle_password_visibility)
+        self.show.pack(side="right", padx=6)
+        self.password_entry_widget = tk.Entry(
+            row, textvariable=self.password_input_var, show="●", font=("Courier", 12),
+            width=22, relief="flat", highlightthickness=1, highlightbackground="#aabbd0",
+            highlightcolor=accent, fg=ink, exportselection=False)
+        self.password_entry_widget.pack(fill="x", expand=True, ipady=7)
+        self.bars = []
+        meter = tk.Frame(box, bg="white")
+        meter.pack(fill="x")
+        for n in range(5):
+            bar = tk.Frame(meter, height=6)
+            bar.pack(side="left", fill="x", expand=True, padx=2)
+            self.bars.append(bar)
+        self.feedback_label = label(box, size=13, weight="bold")
+        self.feedback_label.pack(anchor="w", pady=(8, 0))
+        self.advice = label(box, color=muted, wraplength=480)
+        self.advice.pack(fill="x", pady=(2, 10))
+        label(box, "Characteristics", 10, ink, "bold").pack(anchor="w")
+        checklist = tk.Frame(box, bg="white")
+        checklist.pack(fill="x")
+        self.criteria_labels = {}
+        for index, key in enumerate(LABELS):
+            item = label(checklist)
+            item.grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 18), pady=1)
+            self.criteria_labels[key] = item
 
-    def _create_password_input_field(self, parent_frame):
-        """Creates the password entry box and the show/hide checkbox."""
-        input_frame = ttk.Frame(parent_frame)
-        input_frame.pack(fill='x', pady=10)
+        generator = panel()
+        button(generator, "Generate", self._generate, True).pack(side="right")
+        label(generator, "Generator", 11, ink, "bold").pack(side="left")
+        self.length = tk.StringVar(value="20")
+        ttk.Spinbox(generator, from_=12, to=128, width=5, textvariable=self.length).pack(
+            side="left", padx=(16, 6))
+        label(generator, "characters", color=muted).pack(side="left")
 
-        self.password_input_var = tk.StringVar()
-        self.password_entry_widget = ttk.Entry(input_frame, textvariable=self.password_input_var, width=40,
-                                               font=("Calibri", 12), show="●")
-        self.password_entry_widget.pack(side='left', expand=True, fill='x', ipady=4)
-        self.password_entry_widget.bind("<KeyRelease>", self._update_strength_display)
+        breach = panel()
+        top = tk.Frame(breach, bg="white")
+        top.pack(fill="x")
+        label(top, "Breach check", 11, ink, "bold").pack(side="left")
+        self.breach_button = button(top, "Check online", self._check_breach)
+        self.breach_button.pack(side="right")
+        label(breach, "Check online sends the first five characters of the "
+              "password’s SHA-1 hash to Have I Been Pwned.", color=muted,
+              wraplength=480).pack(fill="x", pady=(4, 0))
+        self.breach_label = label(breach, wraplength=480, weight="bold")
+        self.breach_label.pack(fill="x")
+        self.password_entry_widget.focus_set()
 
-        self.visibility_toggle_var = tk.BooleanVar()
-        visibility_checkbox = ttk.Checkbutton(input_frame, text="Show", variable=self.visibility_toggle_var,
-                                              command=self._toggle_password_visibility)
-        visibility_checkbox.pack(side='left', padx=10)
-
-    def _create_criteria_checklist(self, parent_frame):
-        """Creates the list of labels that show which criteria are met."""
-        checklist_frame = ttk.Frame(parent_frame)
-        checklist_frame.pack(fill='x', anchor='w', padx=15)
-
-        self.password_criteria = {
-            "length": "At least 8 characters long",
-            "lower": "Includes lowercase letters (a-z)",
-            "upper": "Includes uppercase letters (A-Z)",
-            "digit": "Includes numbers (0-9)",
-            "special": "Includes special symbols (!@#...)"
-        }
-        self.requirement_status_vars = {key: tk.StringVar(value="\u2718") for key in self.password_criteria}
-
-        for idx, (key, text) in enumerate(self.password_criteria.items()):
-            row = ttk.Frame(checklist_frame)
-            row.pack(fill='x', pady=3)
-
-            icon = ttk.Label(row, textvariable=self.requirement_status_vars[key], font=("Arial Unicode MS", 12))
-            icon.pack(side='left', padx=(0, 12))
-
-            desc = ttk.Label(row, text=text, foreground="#d3d3d3")
-            desc.pack(side='left', anchor='w')
-
-    def _update_strength_display(self, event=None):
-        """Callback function to analyze the password and update the UI elements."""
-        password_text = self.password_input_var.get()
-        analysis = self._evaluate_password_security(password_text)
-
-        # Update progress bar value and color
-        score = analysis['score']
-        self.strength_progress_bar['value'] = score * 20
-
-        if score <= 2:
-            level = "Weak"
-            color = "#ef476f"
-            style = "Weak.Horizontal.TProgressbar"
-        elif score in [3, 4]:
-            level = "Medium"
-            color = "#ffd166"
-            style = "Medium.Horizontal.TProgressbar"
-        else:
-            level = "Strong"
-            color = "#06d6a0"
-            style = "Strong.Horizontal.TProgressbar"
-
-        self.feedback_text_var.set(level)
-        self.feedback_label.configure(foreground=color)
-        self.strength_progress_bar.configure(style=style)
-
-        # Update the checklist icons based on criteria met
-        for key, met in analysis['criteria_met'].items():
-            self.requirement_status_vars[key].set("\u2714" if met else "\u2718")
-
-    def _evaluate_password_security(self, pwd: str) -> dict:
-        """
-        Assesses a password against a set of rules and returns the analysis.
-
-        Args:
-            pwd (str): The password string to evaluate.
-
-        Returns:
-            dict: A dictionary containing the strength score and a breakdown of met criteria.
-        """
-        criteria = {
-            'length': len(pwd) >= 8,
-            'lower': bool(re.search(r"[a-z]", pwd)),
-            'upper': bool(re.search(r"[A-Z]", pwd)),
-            'digit': bool(re.search(r"\d", pwd)),
-            'special': bool(re.search(r"[\W_]", pwd))  # \W matches any non-word character
-        }
-        score = sum(criteria.values())
-        return {'score': score, 'criteria_met': criteria}
+    def _clear(self):
+        self.visibility_toggle_var.set(False)
+        self._toggle_password_visibility()
+        self.password_input_var.set("")
+        self.password_entry_widget.focus_set()
 
     def _toggle_password_visibility(self):
-        """Switches the password entry's display between hidden and visible."""
-        new_show_char = "" if self.visibility_toggle_var.get() else "●"
-        self.password_entry_widget.config(show=new_show_char)
+        self.password_entry_widget.configure(show="" if self.visibility_toggle_var.get() else "●")
+
+    def _password_changed(self, *_):
+        self.revision += 1
+        self.breach_label.configure(text="")
+        self._refresh_button()
+        if self.pending_update is not None:
+            self.root.after_cancel(self.pending_update)
+        # Debouncing avoids scoring on every keystroke during fast typing.
+        self.pending_update = self.root.after(180, self._update_strength_display)
+
+    def _update_strength_display(self):
+        self.pending_update = None
+        password = self.password_input_var.get()
+        self.counter.configure(text=f"{len(password)} / 128")
+        score, criteria = -1, {}
+        level, color = "Waiting for input", "#50647b"
+        try:
+            result = evaluate_password(password)
+        except ValueError as error:
+            level, color, advice = "Not evaluated", COLORS[0], str(error)
+        else:
+            advice = result["feedback"]
+            if password:
+                score, criteria = result["score"], result["criteria"]
+                level, color = result["level"], COLORS[score]
+
+        for index, bar in enumerate(self.bars):
+            bar.configure(bg=color if index <= score else "#e2eaf2")
+        self.feedback_label.configure(text=level, fg=color)
+        self.advice.configure(text=advice)
+        for key, item in self.criteria_labels.items():
+            met = criteria.get(key, False)
+            item.configure(text=("✓  " if met else "–  ") + LABELS[key],
+                           fg=COLORS[4] if met else "#50647b")
+
+    def _generate(self):
+        try:
+            password = generate_password(int(self.length.get()))
+        except ValueError:
+            self.advice.configure(text="Choose a whole number between 12 and 128.")
+            return
+        self.visibility_toggle_var.set(False)
+        self._toggle_password_visibility()
+        self.password_input_var.set(password)
+
+    def _refresh_button(self):
+        enabled = bool(self.password_input_var.get()) and not self.check_in_progress
+        self.breach_button.configure(state="normal" if enabled else "disabled")
+
+    def _check_breach(self):
+        if self.check_in_progress or not self.password_input_var.get():
+            return
+        try:
+            prefix, suffix = split_password_hash(self.password_input_var.get())
+        except UnicodeError:
+            self.breach_label.configure(text="Unable to encode this password.")
+            return
+        self.check_in_progress = True
+        self._refresh_button()
+        self.breach_label.configure(text="Checking...")
+        threading.Thread(target=self._lookup_worker,
+                         args=(self.revision, prefix, suffix), daemon=True).start()
+
+    def _lookup_worker(self, revision, prefix, suffix):
+        # Network work runs outside Tkinter's UI thread.
+        try:
+            count = lookup_breach(prefix, suffix)
+        except (OSError, ValueError, HTTPException):
+            count = None
+        self.results.put((revision, count))
+
+    def _poll_results(self):
+        try:
+            revision, count = self.results.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.check_in_progress = False
+            if revision == self.revision:
+                if count is None:
+                    text = "Check failed. Try again when connected to the internet."
+                elif count:
+                    text = f"Found {count:,} times in known breaches. Do not use this password."
+                else:
+                    text = "Not found in the breach database. This does not guarantee safety."
+                self.breach_label.configure(text=text)
+            self._refresh_button()
+        self.root.after(100, self._poll_results)
 
 
 def main():
-    """The main entry point for the application."""
-    app_root = tk.Tk()
-    PasswordStrengthEvaluatorApp(app_root)
-    app_root.mainloop()
+    root = tk.Tk()
+    PasswordStrengthEvaluatorApp(root)
+    root.mainloop()
 
 
 if __name__ == "__main__":
